@@ -1,0 +1,6 @@
+{
+  "name": "FoodShare – Share Food, Spread Happiness",
+  "description": "A community food management and food sharing platform connecting donors, receivers, and coordinators to rescue surplus meals and reduce food waste.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

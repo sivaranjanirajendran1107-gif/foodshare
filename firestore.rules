@@ -1,0 +1,414 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'sivaranjanirajendran1107@gmail.com'
+      );
+    }
+
+    // Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'organization', 'city', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['donor', 'receiver', 'admin']
+        && data.status in ['active', 'suspended']
+        && (!('organization' in data) || (data.organization is string && data.organization.size() <= 120))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'address', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 250))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'grantedAt'])
+        && isValidId(data.uid)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidDonation(data) {
+      return data.keys().hasAll([
+          'id', 'donorId', 'donorName', 'foodName', 'category', 'quantity',
+          'servings', 'preparedAt', 'expiresAt', 'locationCity', 'pickupWindow',
+          'safetyConfirmed', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'donorId', 'donorName', 'foodName', 'category', 'quantity',
+          'servings', 'preparedAt', 'expiresAt', 'locationCity', 'pickupWindow',
+          'description', 'imageUrl', 'safetyConfirmed', 'status', 'reservedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.donorId)
+        && data.donorName is string && data.donorName.size() >= 1 && data.donorName.size() <= 100
+        && data.foodName is string && data.foodName.size() >= 2 && data.foodName.size() <= 120
+        && data.category in ['Veg', 'Non-Veg', 'Vegan']
+        && data.quantity is string && data.quantity.size() >= 1 && data.quantity.size() <= 80
+        && data.servings is number && data.servings >= 1 && data.servings <= 10000
+        && data.preparedAt is string && data.preparedAt.size() >= 1 && data.preparedAt.size() <= 40
+        && data.expiresAt is string && data.expiresAt.size() >= 1 && data.expiresAt.size() <= 40
+        && data.locationCity is string && data.locationCity.size() >= 1 && data.locationCity.size() <= 80
+        && data.pickupWindow is string && data.pickupWindow.size() >= 1 && data.pickupWindow.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 600))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && data.safetyConfirmed is bool && data.safetyConfirmed == true
+        && data.status in ['Available', 'Reserved', 'Completed']
+        && (!('reservedBy' in data) || (data.reservedBy is string && data.reservedBy.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDonationContact(data) {
+      return data.keys().hasAll(['donorId', 'email', 'phone', 'pickupAddress', 'updatedAt'])
+        && data.keys().hasOnly(['donorId', 'email', 'phone', 'pickupAddress', 'updatedAt'])
+        && isValidId(data.donorId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30
+        && data.pickupAddress is string && data.pickupAddress.size() >= 3 && data.pickupAddress.size() <= 250
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRequest(data) {
+      return data.keys().hasAll([
+          'id', 'receiverId', 'receiverName', 'phone', 'email',
+          'foodRequired', 'category', 'quantityRequired', 'peopleCount',
+          'deliveryAddress', 'requiredDate', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'receiverId', 'donationId', 'donationTitle', 'donorId',
+          'receiverName', 'phone', 'email', 'foodRequired', 'category',
+          'quantityRequired', 'peopleCount', 'deliveryAddress', 'requiredDate',
+          'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.receiverId)
+        && (!('donationId' in data) || (data.donationId is string && data.donationId.size() <= 128))
+        && (!('donationTitle' in data) || (data.donationTitle is string && data.donationTitle.size() <= 120))
+        && (!('donorId' in data) || (data.donorId is string && data.donorId.size() <= 128))
+        && data.receiverName is string && data.receiverName.size() >= 1 && data.receiverName.size() <= 100
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.foodRequired is string && data.foodRequired.size() >= 2 && data.foodRequired.size() <= 120
+        && data.category in ['Veg', 'Non-Veg', 'Vegan', 'Any']
+        && data.quantityRequired is string && data.quantityRequired.size() >= 1 && data.quantityRequired.size() <= 80
+        && data.peopleCount is number && data.peopleCount >= 1 && data.peopleCount <= 10000
+        && data.deliveryAddress is string && data.deliveryAddress.size() >= 3 && data.deliveryAddress.size() <= 250
+        && data.requiredDate is string && data.requiredDate.size() >= 1 && data.requiredDate.size() <= 40
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.status in ['Pending', 'Approved', 'Rejected', 'Fulfilled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'message', 'type', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'title', 'message', 'type', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 300
+        && data.type in ['donation_confirmed', 'request_update', 'expiry_alert']
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'subject', 'message', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'email', 'subject', 'message', 'createdAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 150
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    // Users collection (publicly safe profile fields; PII isolated to private subcollection)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role in ['donor', 'receiver'] || isAdmin())
+        && (incoming().status == 'active' || isAdmin());
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role in ['donor', 'receiver']
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'organization', 'city', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidUserPrivate(incoming())
+          && incoming().uid == userId
+          && incoming().updatedAt == request.time
+          && (isOwner(userId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidUserPrivate(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && (isOwner(userId) || isAdmin());
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    // Admins collection
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidAdminMarker(incoming()) && incoming().uid == userId && incoming().grantedAt == request.time;
+      allow update: if isValidId(userId) && isAdmin() && isValidAdminMarker(incoming()) && incoming().uid == existing().uid;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Food Donations collection (publicly browsable listings without PII)
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && (
+        resource.data.safetyConfirmed == true ||
+        isAdmin() ||
+        (isSignedIn() && resource.data.donorId == request.auth.uid)
+      );
+      allow list: if resource.data.safetyConfirmed == true
+        || isAdmin()
+        || (isSignedIn() && resource.data.donorId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(donationId)
+        && isValidDonation(incoming())
+        && incoming().id == donationId
+        && incoming().donorId == request.auth.uid
+        && incoming().status == 'Available'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(donationId)
+        && isValidDonation(incoming())
+        && incoming().id == existing().id
+        && incoming().donorId == existing().donorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'Completed'
+            && existing().donorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'foodName', 'category', 'quantity', 'servings', 'preparedAt',
+              'expiresAt', 'locationCity', 'pickupWindow', 'description',
+              'imageUrl', 'status', 'reservedBy', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().status == 'Available'
+            && incoming().status == 'Reserved'
+            && incoming().reservedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reservedBy', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(donationId) && (isAdmin() || resource.data.donorId == request.auth.uid);
+
+      match /private/{docId} {
+        allow get: if isValidId(donationId) && isValidId(docId) && isSignedIn() && (
+          resource.data.donorId == request.auth.uid ||
+          isAdmin() ||
+          get(/databases/$(database)/documents/donations/$(donationId)).data.reservedBy == request.auth.uid
+        );
+        allow list: if isValidId(donationId) && isSignedIn() && (
+          resource.data.donorId == request.auth.uid || isAdmin()
+        );
+        allow create: if isVerified()
+          && isValidId(donationId)
+          && isValidId(docId)
+          && isValidDonationContact(incoming())
+          && incoming().donorId == request.auth.uid
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/donations/$(donationId))
+          && getAfter(/databases/$(database)/documents/donations/$(donationId)).data.donorId == request.auth.uid;
+        allow update: if isVerified()
+          && isValidId(donationId)
+          && isValidId(docId)
+          && isValidDonationContact(incoming())
+          && incoming().donorId == existing().donorId
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              existing().donorId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'pickupAddress', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(donationId) && isValidId(docId) && isVerified() && (
+          isAdmin() || resource.data.donorId == request.auth.uid
+        );
+      }
+    }
+
+    // Food Requests collection (PII restricted to receiver, target donor, or admin)
+    match /requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        resource.data.receiverId == request.auth.uid ||
+        resource.data.donorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.receiverId == request.auth.uid ||
+        resource.data.donorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(requestId)
+        && isValidRequest(incoming())
+        && incoming().id == requestId
+        && incoming().receiverId == request.auth.uid
+        && incoming().status == 'Pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          !('donationId' in incoming()) ||
+          incoming().donationId == '' ||
+          exists(/databases/$(database)/documents/donations/$(incoming().donationId))
+        );
+      allow update: if isVerified()
+        && isValidId(requestId)
+        && isValidRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().receiverId == existing().receiverId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status in ['Pending', 'Approved']
+            && (
+              (
+                existing().donorId == request.auth.uid
+                && incoming().status in ['Approved', 'Rejected', 'Fulfilled']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              ) ||
+              (
+                existing().receiverId == request.auth.uid
+                && existing().status == 'Pending'
+                && incoming().status == 'Pending'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'foodRequired', 'category', 'quantityRequired', 'peopleCount',
+                  'deliveryAddress', 'requiredDate', 'notes', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isVerified() && isValidId(requestId) && (
+        isAdmin() ||
+        (resource.data.receiverId == request.auth.uid && resource.data.status == 'Pending')
+      );
+    }
+
+    // User Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().createdAt == request.time
+        && (incoming().userId == request.auth.uid || isAdmin());
+      allow update: if isVerified()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(notificationId) && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+    }
+
+    // Contact Messages (write-only for visitors, read/delete strictly admin)
+    match /contactMessages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().id == messageId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+  }
+}
